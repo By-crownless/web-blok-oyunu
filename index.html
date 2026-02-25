@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>İmparator Block Master - Color Edition</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        :root { --cell-size: 35px; --bg: #0f172a; }
+        body { background: var(--bg); color: white; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; margin: 0; overflow: hidden; touch-action: none; }
+        .header { margin: 20px 0; user-select: none; }
+        .score-board { font-size: 36px; font-weight: 800; color: #38bdf8; text-shadow: 0 0 20px rgba(56,189,248,0.3); }
+        
+        #grid { 
+            display: grid; grid-template-columns: repeat(10, var(--cell-size)); 
+            grid-template-rows: repeat(10, var(--cell-size)); gap: 4px; 
+            background: #1e293b; padding: 12px; border-radius: 12px; position: relative;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+        .cell { width: var(--cell-size); height: var(--cell-size); background: rgba(255,255,255,0.03); border-radius: 4px; border: 1px solid rgba(255,255,255,0.02); }
+        /* Dinamik renkler JavaScript ile eklenecek */
+        .cell.preview { background: rgba(255, 255, 255, 0.2) !important; outline: 2px solid white; z-index: 5; }
+
+        .pieces-container { display: flex; gap: 15px; margin-top: 30px; height: 130px; justify-content: center; width: 100%; }
+        .piece { display: grid; gap: 2px; padding: 8px; background: rgba(255,255,255,0.05); border-radius: 8px; cursor: grab; }
+        .p-cell { width: 18px; height: 18px; border-radius: 3px; }
+        
+        #drag-overlay {
+            position: fixed; pointer-events: none; display: none;
+            grid-template-columns: repeat(auto-fill, var(--cell-size)); gap: 4px;
+            z-index: 1000; opacity: 0.9; transform: translate(-50%, -120%);
+            will-change: transform;
+        }
+        .drag-cell { width: var(--cell-size); height: var(--cell-size); border-radius: 4px; }
+
+        @media (max-width: 450px) { :root { --cell-size: 32px; } }
+    </style>
+</head>
+<body>
+
+    <div class="header"><div class="score-board">SKOR: <span id="score">0</span></div></div>
+    <div id="grid"></div>
+    <div id="drag-overlay"></div>
+    <div class="pieces-container" id="pieces"></div>
+
+    <script>
+        const gridElement = document.getElementById('grid');
+        const piecesElement = document.getElementById('pieces');
+        const overlay = document.getElementById('drag-overlay');
+        const scoreElement = document.getElementById('score');
+        
+        let score = 0;
+        // Board artık 0 yerine renk kodlarını tutacak
+        let board = Array(10).fill().map(() => Array(10).fill(null));
+        let draggedPiece = null;
+        let draggedPieceIndex = null;
+        let isDragging = false;
+
+        const shapes = [
+            { s: [[1,1],[1,1]], c: '#f43f5e' }, // Kırmızı
+            { s: [[1,1,1]], c: '#38bdf8' },    // Mavi
+            { s: [[1],[1],[1]], c: '#38bdf8' }, // Mavi Dikey
+            { s: [[1,1,1,1]], c: '#fbbf24' },   // Sarı
+            { s: [[1,1],[1,0],[1,0]], c: '#a855f7' }, // Mor
+            { s: [[1]], c: '#22c55e' },         // Yeşil
+            { s: [[1,1,1],[0,1,0]], c: '#ec4899' }  // Pembe
+        ];
+
+        function init() {
+            gridElement.innerHTML = '';
+            for(let r=0; r<10; r++) {
+                for(let c=0; c<10; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell'; cell.id = `cell-${r}-${c}`;
+                    gridElement.appendChild(cell);
+                }
+            }
+            generateNewPieces();
+        }
+
+        function generateNewPieces() {
+            piecesElement.innerHTML = '';
+            for(let i=0; i<3; i++) {
+                const shapeObj = shapes[Math.floor(Math.random() * shapes.length)];
+                const pieceDiv = document.createElement('div');
+                pieceDiv.className = 'piece';
+                pieceDiv.style.gridTemplateColumns = `repeat(${shapeObj.s[0].length}, 18px)`;
+                
+                shapeObj.s.forEach(row => {
+                    row.forEach(val => {
+                        const pCell = document.createElement('div');
+                        pCell.className = 'p-cell';
+                        if(val) pCell.style.backgroundColor = shapeObj.c;
+                        pieceDiv.appendChild(pCell);
+                    });
+                });
+
+                pieceDiv.onpointerdown = (e) => startDrag(e, shapeObj, i);
+                piecesElement.appendChild(pieceDiv);
+            }
+        }
+
+        function startDrag(e, shapeObj, index) {
+            isDragging = true;
+            draggedPiece = shapeObj;
+            draggedPieceIndex = index;
+            overlay.style.display = 'grid';
+            overlay.style.gridTemplateColumns = `repeat(${shapeObj.s[0].length}, var(--cell-size))`;
+            overlay.innerHTML = '';
+            
+            shapeObj.s.forEach(row => {
+                row.forEach(val => {
+                    const dCell = document.createElement('div');
+                    dCell.className = 'drag-cell';
+                    if(val) dCell.style.backgroundColor = shapeObj.c;
+                    overlay.appendChild(dCell);
+                });
+            });
+            updateOverlayPos(e);
+            piecesElement.children[index].style.opacity = '0.3';
+        }
+
+        function updateOverlayPos(e) {
+            if(!isDragging) return;
+            requestAnimationFrame(() => {
+                overlay.style.left = e.clientX + 'px';
+                overlay.style.top = e.clientY + 'px';
+            });
+        }
+
+        window.onpointermove = (e) => {
+            if (!isDragging) return;
+            updateOverlayPos(e);
+            const target = document.elementFromPoint(e.clientX, e.clientY);
+            document.querySelectorAll('.cell.preview').forEach(c => c.classList.remove('preview'));
+            if (target && target.id.startsWith('cell-')) {
+                const [_, r, c] = target.id.split('-').map(Number);
+                showPreview(r, c);
+            }
+        };
+
+        function showPreview(r, c) {
+            const shape = draggedPiece.s;
+            if (r + shape.length > 10 || c + shape[0].length > 10) return;
+            for(let i=0; i<shape.length; i++) {
+                for(let j=0; j<shape[i].length; j++) {
+                    if(shape[i][j] && board[r+i][c+j]) return;
+                }
+            }
+            for(let i=0; i<shape.length; i++) {
+                for(let j=0; j<shape[i].length; j++) {
+                    if(shape[i][j]) document.getElementById(`cell-${r+i}-${c+j}`).classList.add('preview');
+                }
+            }
+        }
+
+        window.onpointerup = (e) => {
+            if (!isDragging) return;
+            const target = document.elementFromPoint(e.clientX, e.clientY);
+            if (target && target.id.startsWith('cell-')) {
+                const [_, r, c] = target.id.split('-').map(Number);
+                placePiece(r, c);
+            } else {
+                piecesElement.children[draggedPieceIndex].style.opacity = '1';
+            }
+            overlay.style.display = 'none';
+            isDragging = false;
+            document.querySelectorAll('.cell.preview').forEach(c => c.classList.remove('preview'));
+        };
+
+        function placePiece(r, c) {
+            const shape = draggedPiece.s;
+            const color = draggedPiece.c;
+            if (r + shape.length > 10 || c + shape[0].length > 10) return;
+            
+            for(let i=0; i<shape.length; i++) {
+                for(let j=0; j<shape[i].length; j++) {
+                    if(shape[i][j] && board[r+i][c+j]) {
+                        piecesElement.children[draggedPieceIndex].style.opacity = '1';
+                        return;
+                    }
+                }
+            }
+            
+            for(let i=0; i<shape.length; i++) {
+                for(let j=0; j<shape[i].length; j++) {
+                    if(shape[i][j]) board[r+i][c+j] = color; // Rengi kaydet
+                }
+            }
+            
+            updateUI(); 
+            checkLines();
+            piecesElement.children[draggedPieceIndex].style.visibility = 'hidden';
+            if(Array.from(piecesElement.children).every(p => p.style.visibility === 'hidden')) generateNewPieces();
+        }
+
+        function updateUI() {
+            for(let r=0; r<10; r++) {
+                for(let c=0; c<10; c++) {
+                    const cell = document.getElementById(`cell-${r}-${c}`);
+                    if (board[r][c]) {
+                        cell.style.backgroundColor = board[r][c];
+                        cell.style.boxShadow = `0 0 10px ${board[r][c]}66`; // Hafif parlama
+                        cell.style.border = "1px solid rgba(255,255,255,0.2)";
+                    } else {
+                        cell.style.backgroundColor = "";
+                        cell.style.boxShadow = "";
+                        cell.style.border = "";
+                    }
+                }
+            }
+        }
+
+        function checkLines() {
+            let rows = [], cols = [];
+            for(let i=0; i<10; i++) {
+                if(board[i].every(v => v !== null)) rows.push(i);
+                if(board.every(row => row[i] !== null)) cols.push(i);
+            }
+            if(rows.length || cols.length) {
+                confetti({ particleCount: 150, spread: 70, origin: { y: 0.7 } });
+                rows.forEach(r => board[r] = Array(10).fill(null));
+                cols.forEach(c => board.forEach(row => row[c] = null));
+                score += (rows.length + cols.length) * 10;
+                scoreElement.innerText = score;
+                setTimeout(updateUI, 150);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
